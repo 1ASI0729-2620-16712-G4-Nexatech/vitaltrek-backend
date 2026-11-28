@@ -98,7 +98,7 @@ public sealed class ResendIncidentNotificationSenderTests
     public async Task SendAsync_ReturnsUncertain_WhenHttpClientTimesOut()
     {
         var handler = new DelegateHttpMessageHandler((_, _) =>
-            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+            throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout."));
 
         var sender = CreateSender(handler);
         var result = await sender.SendAsync(SampleMessage(), CancellationToken.None);
