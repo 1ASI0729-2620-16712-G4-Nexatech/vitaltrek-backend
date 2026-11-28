@@ -122,6 +122,50 @@ public sealed class ResendIncidentNotificationSenderTests
         Assert.Null(result.ProviderMessageId);
     }
 
+    [Fact]
+    public async Task GetDeliveryStatusAsync_DistinguishesAcceptedFromDeliveredAndFailed()
+    {
+        var currentEvent = "sent";
+        var handler = new DelegateHttpMessageHandler((request, _) =>
+        {
+            Assert.Equal(HttpMethod.Get, request.Method);
+            Assert.Equal("/emails/re_msg_123", request.RequestUri?.AbsolutePath);
+            var json = $"{{\"id\":\"re_msg_123\",\"last_event\":\"{currentEvent}\",\"created_at\":\"2026-11-28T17:00:00Z\"}}";
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json")
+            });
+        });
+
+        var sender = CreateSender(handler);
+
+        var acceptedStatus = await sender.GetDeliveryStatusAsync("re_msg_123", CancellationToken.None);
+        Assert.Equal(IncidentNotificationDeliveryOutcome.Accepted, acceptedStatus.Outcome);
+
+        currentEvent = "delivered";
+        var deliveredStatus = await sender.GetDeliveryStatusAsync("re_msg_123", CancellationToken.None);
+        Assert.Equal(IncidentNotificationDeliveryOutcome.Delivered, deliveredStatus.Outcome);
+        Assert.NotNull(deliveredStatus.OccurredAt);
+
+        currentEvent = "bounced";
+        var failedStatus = await sender.GetDeliveryStatusAsync("re_msg_123", CancellationToken.None);
+        Assert.Equal(IncidentNotificationDeliveryOutcome.Failed, failedStatus.Outcome);
+        Assert.Equal("provider_bounced", failedStatus.Code);
+    }
+
+    [Fact]
+    public async Task GetDeliveryStatusAsync_ReturnsUnknown_WhenProviderReturns404()
+    {
+        var handler = new DelegateHttpMessageHandler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)));
+
+        var sender = CreateSender(handler);
+        var status = await sender.GetDeliveryStatusAsync("re_missing", CancellationToken.None);
+
+        Assert.Equal(IncidentNotificationDeliveryOutcome.Unknown, status.Outcome);
+        Assert.Equal("provider_message_not_found", status.Code);
+    }
+
     private sealed class DelegateHttpMessageHandler(
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
         : HttpMessageHandler
