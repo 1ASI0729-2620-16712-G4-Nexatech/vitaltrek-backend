@@ -83,4 +83,6 @@ public interface IExpeditionSetupContextFacade
     /// <returns>The baselines of the group participants, or an empty list when the group is not in the agency.</returns>
     Task<IReadOnlyList<ParticipantBaseline>> FindParticipantBaselinesByExpeditionGroup(int agencyId, int expeditionGroupId,
         CancellationToken cancellationToken = default);
+    Task<bool> AreAllWearablesReturnedForExpeditionGroupAsync(int agencyId, int expeditionGroupId,
+        CancellationToken cancellationToken = default);
 }

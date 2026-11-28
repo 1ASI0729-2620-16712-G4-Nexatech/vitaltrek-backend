@@ -144,4 +144,12 @@ public class ExpeditionSetupContextFacade(
         CancellationToken cancellationToken = default) =>
         !string.IsNullOrWhiteSpace(identityDocument) &&
         await manifestEntryRepository.ExistsByAgencyIdAndIdentityDocumentAsync(agencyId, identityDocument, cancellationToken);
+    public async Task<bool> AreAllWearablesReturnedForExpeditionGroupAsync(int agencyId, int expeditionGroupId,
+        CancellationToken cancellationToken = default)
+    {
+        if (agencyId <= 0 || expeditionGroupId <= 0) return false;
+        var preparations = await participantPreparationRepository.FindByScopeAsync(
+            new AccessScope(agencyId), expeditionGroupId, cancellationToken);
+        return preparations.All(p => !p.WearableId.HasValue || (!p.Activated && p.ReturnedAt.HasValue));
+    }
 }

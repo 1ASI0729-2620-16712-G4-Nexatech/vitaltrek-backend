@@ -9,6 +9,7 @@ using VitalTrek.API.IAM.Domain.Model.ValueObjects;
 using VitalTrek.API.IAM.Infrastructure.Pipeline.Middleware.Attributes;
 using VitalTrek.API.IAM.Infrastructure.Pipeline.Middleware.Extensions;
 using VitalTrek.API.IAM.Interfaces.ACL.Resources;
+using VitalTrek.API.TourClosure.Application.Model;
 using VitalTrek.API.TourClosure.Application.Services;
 using VitalTrek.API.TourClosure.Domain.Model.Commands;
 using VitalTrek.API.TourClosure.Domain.Model.Queries;
@@ -42,9 +43,10 @@ namespace VitalTrek.API.TourClosure.Interfaces.Rest
         [HttpPost]
         [Authorize(Role.OperationsAdministrator, Role.FieldGuide)]
         [ProducesResponseType(typeof(TourSummaryResource), StatusCodes.Status201Created)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         public async Task<IActionResult> CloseTour([FromBody] CloseTourResource resource)
         {
             if (resource is null || resource.ExpeditionGroupId <= 0)
@@ -54,18 +56,45 @@ namespace VitalTrek.API.TourClosure.Interfaces.Rest
                 return Forbid();
 
             var command = new CloseTourCommand(
+                Actor,
                 resource.ExpeditionGroupId,
                 Actor.AgencyId,
                 resource.Notes ?? string.Empty,
                 resource.TrackingSessionId
             );
 
-            var result = await _commandService.Handle(command);
-            if (result == null) return BadRequest();
+            var result = await _commandService.CloseAsync(command);
+            if (!result.IsSuccess || result.Summary is null)
+                return MapCloseError(result.Status);
 
-            var response = TourSummaryResourceFromEntityAssembler.ToResourceFromEntity(result);
-            return CreatedAtAction(nameof(GetById), new { id = result.Id }, response);
+            var response = TourSummaryResourceFromEntityAssembler.ToResourceFromEntity(result.Summary);
+            return CreatedAtAction(nameof(GetById), new { id = result.Summary.Id }, response);
         }
+
+        private IActionResult MapCloseError(CloseTourStatus status) => status switch
+        {
+            CloseTourStatus.TrackingSessionNotFound => Problem(
+                statusCode: StatusCodes.Status400BadRequest,
+                title: "Tracking session not found",
+                detail: "An active or completed tracking session is required before closing the tour."),
+            CloseTourStatus.TourAlreadyClosed => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Tour already closed",
+                detail: "A tour summary already exists for this expedition group."),
+            CloseTourStatus.OpenAlertsExist => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Open safety alerts exist",
+                detail: "All early-warning safety alerts for the session must be acknowledged or resolved before closing the tour."),
+            CloseTourStatus.OpenIncidentsExist => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Open incidents exist",
+                detail: "All reported incidents for the session must be resolved or dismissed before closing the tour."),
+            CloseTourStatus.WearablesNotReturned => Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Wearable devices not returned",
+                detail: "All assigned wearable devices must be returned before closing the tour."),
+            _ => BadRequest()
+        };
 
         [HttpPost("{id:int}/publish")]
         [Authorize(Role.OperationsAdministrator, Role.FieldGuide)]
