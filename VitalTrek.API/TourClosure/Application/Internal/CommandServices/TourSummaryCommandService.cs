@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using VitalTrek.API.Shared.Domain.Repositories;
 using VitalTrek.API.TourClosure.Application.Services;
@@ -20,15 +21,16 @@ namespace VitalTrek.API.TourClosure.Application.Internal.CommandServices
 
         public async Task<TourSummary?> Handle(CloseTourCommand command)
         {
+            var now = DateTimeOffset.UtcNow;
             var summary = new TourSummary(
                 command.ExpeditionGroupId,
                 command.AgencyId,
-                command.StartedAt,
-                command.ClosedAt,
-                command.TotalParticipants,
-                command.CheckpointsReached,
-                command.AlertsRaised,
-                command.IncidentsReported,
+                now,
+                now,
+                0,
+                0,
+                0,
+                0,
                 command.Notes
             );
 
