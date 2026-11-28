@@ -274,7 +274,7 @@ builder.Services.PostConfigure<IncidentNotificationSettings>(settings =>
 });
 // No external e-mail provider is registered yet: every notification stays pending with provider_not_configured.
 // The Resend adapter (task A04) replaces this registration with its typed HTTP client.
-builder.Services.AddScoped<IIncidentNotificationSender, UnconfiguredIncidentNotificationSender>();
+builder.Services.AddResendIncidentNotifications(builder.Configuration);
 
 var app = builder.Build();
 
