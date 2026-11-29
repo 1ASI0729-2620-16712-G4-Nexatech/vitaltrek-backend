@@ -76,6 +76,9 @@ public partial class IncidentNotification
     /// <summary>Gets how many provider attempts started.</summary>
     public int AttemptCount { get; private set; }
 
+    /// <summary>Start of the first attempt that could have reached the provider.</summary>
+    public DateTimeOffset? FirstAttemptStartedAt { get; private set; }
+
     /// <summary>Gets the moment the last provider attempt started.</summary>
     public DateTimeOffset? LastAttemptStartedAt { get; private set; }
 
@@ -143,9 +146,13 @@ public partial class IncidentNotification
     public bool HasAttemptInProgress(DateTimeOffset now, TimeSpan lease) =>
         LastAttemptStartedAt is not null && LastAttemptFinishedAt is null && now - LastAttemptStartedAt < lease;
 
+    /// <summary>Resend retains an idempotency key for 24 hours. Stop retrying uncertain sends at that boundary.</summary>
+    public bool IsRetryWindowExpired(DateTimeOffset now) =>
+        FirstAttemptStartedAt is { } startedAt && now - startedAt >= TimeSpan.FromDays(1);
+
     /// <summary>Returns true when a new provider attempt may start.</summary>
     public bool CanStartAttempt(DateTimeOffset now, TimeSpan lease) =>
-        Status == NotificationStatus.Pending && !HasAttemptInProgress(now, lease);
+        Status == NotificationStatus.Pending && !IsRetryWindowExpired(now) && !HasAttemptInProgress(now, lease);
 
     /// <summary>Marks the start of a provider attempt. Callers persist it before contacting the provider.</summary>
     /// <exception cref="InvalidOperationException">Thrown when the notification is not pending or an attempt is running.</exception>
@@ -153,6 +160,7 @@ public partial class IncidentNotification
     {
         if (!CanStartAttempt(now, lease))
             throw new InvalidOperationException("Only a pending notification without an attempt in progress can be sent.");
+        FirstAttemptStartedAt ??= now;
         AttemptCount++;
         LastAttemptStartedAt = now;
         LastAttemptFinishedAt = null;
@@ -178,6 +186,13 @@ public partial class IncidentNotification
         if (Status != NotificationStatus.Pending) return;
         LastErrorCode = Code(errorCode);
         LastAttemptFinishedAt = finishedAt;
+    }
+
+    /// <summary>Records a configuration failure that prevented a send from reaching the provider.</summary>
+    public void MarkAttemptNotSent(string errorCode, DateTimeOffset finishedAt, bool startedRetryWindow)
+    {
+        if (startedRetryWindow && Status == NotificationStatus.Pending) FirstAttemptStartedAt = null;
+        MarkAttemptUncertain(errorCode, finishedAt);
     }
 
     /// <summary>The provider rejected the message definitively, or reported that a sent message bounced.</summary>

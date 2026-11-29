@@ -55,7 +55,8 @@ internal sealed class TourClosureWorkflowData
 
     public bool HasActiveAlerts { get; set; }
     public bool HasOpenIncidents { get; set; }
-    public bool AllWearablesReturned { get; set; } = true;
+    public bool RejectReturns { get; set; }
+    public int ExpeditionClosureStages { get; private set; }
     public int ParticipantCount { get; set; } = 4;
     public IReadOnlyList<ConfirmedCheckpointPassage> ConfirmedPassages { get; set; } =
     [
@@ -64,6 +65,7 @@ internal sealed class TourClosureWorkflowData
         new(2, 10, DateTimeOffset.UtcNow.AddMinutes(-20), DateTimeOffset.UtcNow.AddMinutes(-19))
     ];
     public int AlertsRaisedCount { get; set; } = 2;
+    public int AcknowledgedAlertCount { get; set; }
     public int TotalIncidentsCount { get; set; } = 1;
 
     private readonly Dictionary<int, (int AgencyId, int GroupId, DateTimeOffset StartedAt, DateTimeOffset? EndedAt, bool IsActive)> _sessions = new()
@@ -92,14 +94,15 @@ internal sealed class TourClosureWorkflowData
     {
         nameof(IExpeditionSetupContextFacade.CanAccessExpeditionGroup) => Task.FromResult(
             CanAccessGroup((AuthenticatedActor)args[0]!, (int)args[1]!)),
-        nameof(IExpeditionSetupContextFacade.FindAccessibleExpeditionGroupIds) => Task.FromResult<IReadOnlyList<int>>(
+        nameof(IExpeditionSetupContextFacade.FindAccessibleExpeditionGroupIds) => Task.FromResult<IReadOnlyCollection<int>>(
             GetAccessibleGroups((AuthenticatedActor)args[0]!)),
-        nameof(IExpeditionSetupContextFacade.AreAllWearablesReturnedForExpeditionGroupAsync) => Task.FromResult(
-            AllWearablesReturned),
-        nameof(IExpeditionSetupContextFacade.FindParticipantBaselinesByExpeditionGroup) => Task.FromResult<IReadOnlyList<ParticipantBaseline>>(
-            Enumerable.Range(1, ParticipantCount)
-                .Select(i => new ParticipantBaseline(i, 65, 145))
-                .ToArray()),
+        nameof(IExpeditionSetupContextFacade.FindTrackingProgressContext) => Task.FromResult(
+            CanAccessGroup((AuthenticatedActor)args[0]!, (int)args[1]!)
+                ? new TrackingProgressContext(1, 10,
+                    [new(1, 1, "First"), new(2, 2, "Second"), new(3, 3, "Third")],
+                    Enumerable.Range(1, ParticipantCount).ToArray())
+                : null),
+        nameof(IExpeditionSetupContextFacade.StageExpeditionClosureAsync) => Task.FromResult(StageExpeditionClosure()),
         _ => throw new InvalidOperationException($"Unexpected call to IExpeditionSetupContextFacade.{method.Name}")
     });
 
@@ -121,7 +124,8 @@ internal sealed class TourClosureWorkflowData
     public ISafetyMonitoringContextFacade SafetyMonitoring() => InterfaceStub<ISafetyMonitoringContextFacade>.Create((method, args) => method.Name switch
     {
         nameof(ISafetyMonitoringContextFacade.HasActiveAlertsForSessionAsync) => Task.FromResult(HasActiveAlerts),
-        nameof(ISafetyMonitoringContextFacade.CountAlertsBySessionAsync) => Task.FromResult(AlertsRaisedCount),
+        nameof(ISafetyMonitoringContextFacade.GetSessionClosureAlertsAsync) =>
+            Task.FromResult((AlertsRaisedCount, HasActiveAlerts ? 1 : 0, AcknowledgedAlertCount)),
         _ => throw new InvalidOperationException($"Unexpected call to ISafetyMonitoringContextFacade.{method.Name}")
     });
 
@@ -161,12 +165,21 @@ internal sealed class TourClosureWorkflowData
         return true;
     }
 
+    private ExpeditionClosureStatus StageExpeditionClosure()
+    {
+        if (RejectReturns) return ExpeditionClosureStatus.InvalidReturns;
+        ExpeditionClosureStages++;
+        return ExpeditionClosureStatus.Staged;
+    }
+
     private static bool CanAccessGroup(AuthenticatedActor actor, int groupId)
     {
         if (actor.RoleCode == Role.OperationsAdministrator.ToCode())
             return actor.AgencyId == 1 ? groupId is Group101 or Group102 : groupId == Group201;
         if (actor.RoleCode == Role.FieldGuide.ToCode())
             return actor.FieldGuideId == 10 ? groupId == Group101 : actor.FieldGuideId == 20 && groupId == Group102;
+        if (actor.RoleCode == Role.AdventureTourist.ToCode())
+            return actor.AgencyId == 1 && actor.IdentityDocument == "70123456" && groupId == Group101;
         return false;
     }
 
@@ -211,8 +224,9 @@ internal sealed class InMemoryTourSummaryRepository : ITourSummaryRepository
         return Task.CompletedTask;
     }
 
-    public Task<TourSummary?> FindByExpeditionGroupIdAsync(int expeditionGroupId) =>
-        Task.FromResult(_items.Values.FirstOrDefault(x => x.ExpeditionGroupId == expeditionGroupId));
+    public Task<TourSummary?> FindByExpeditionGroupIdAsync(int agencyId, int expeditionGroupId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(_items.Values.FirstOrDefault(x => x.AgencyId == agencyId && x.ExpeditionGroupId == expeditionGroupId));
 
     public Task<IEnumerable<TourSummary>> FindByAgencyIdAsync(int agencyId) =>
         Task.FromResult<IEnumerable<TourSummary>>(_items.Values.Where(x => x.AgencyId == agencyId).OrderBy(x => x.Id).ToArray());

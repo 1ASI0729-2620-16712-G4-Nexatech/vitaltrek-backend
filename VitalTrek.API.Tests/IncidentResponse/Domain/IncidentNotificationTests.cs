@@ -59,6 +59,41 @@ public sealed class IncidentNotificationTests
     }
 
     [Fact]
+    public void AnUncertainSendCannotBeRetriedAfterTheFirstAttemptsDeduplicationWindow()
+    {
+        var notification = Create();
+        var firstAttempt = Now.AddDays(2);
+        Assert.True(notification.CanStartAttempt(firstAttempt, Lease));
+        notification.StartAttempt(firstAttempt, Lease);
+        notification.MarkAttemptUncertain("provider_timeout", firstAttempt.AddSeconds(10));
+        notification.StartAttempt(firstAttempt.AddHours(23), Lease);
+        notification.MarkAttemptUncertain("provider_timeout", firstAttempt.AddHours(23).AddSeconds(10));
+
+        Assert.Equal(firstAttempt, notification.FirstAttemptStartedAt);
+        Assert.True(notification.CanStartAttempt(firstAttempt.AddDays(1).AddSeconds(-1), Lease));
+        Assert.False(notification.CanStartAttempt(firstAttempt.AddDays(1), Lease));
+    }
+
+    [Fact]
+    public void AConfigurationFailureDoesNotExpireAnUnsentNotificationOrResetAnEarlierUncertainSend()
+    {
+        var notification = Create();
+        notification.StartAttempt(Now, Lease);
+        notification.MarkAttemptNotSent("provider_not_configured", Now.AddSeconds(1), startedRetryWindow: true);
+        Assert.Null(notification.FirstAttemptStartedAt);
+        var firstPossibleSend = Now.AddDays(2);
+        Assert.True(notification.CanStartAttempt(firstPossibleSend, Lease));
+        notification.StartAttempt(firstPossibleSend, Lease);
+        notification.MarkAttemptUncertain("provider_timeout", firstPossibleSend.AddSeconds(15));
+        notification.StartAttempt(firstPossibleSend.AddHours(1), Lease);
+        notification.MarkAttemptNotSent("provider_unauthorized", firstPossibleSend.AddHours(1).AddSeconds(1),
+            startedRetryWindow: false);
+
+        Assert.Equal(firstPossibleSend, notification.FirstAttemptStartedAt);
+        Assert.False(notification.CanStartAttempt(firstPossibleSend.AddDays(1), Lease));
+    }
+
+    [Fact]
     public void FailedIsTerminal()
     {
         var notification = Create();

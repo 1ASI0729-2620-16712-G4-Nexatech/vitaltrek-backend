@@ -17,8 +17,14 @@ public class SafetyMonitoringContextFacade(
     public async Task<int> CountCriticalAlertsBySessionAsync(int sessionId, CancellationToken cancellationToken = default) =>
         await alertRepository.CountCriticalBySessionIdAsync(sessionId, cancellationToken);
 
-    public async Task<int> CountAlertsBySessionAsync(int agencyId, int sessionId, CancellationToken cancellationToken = default) =>
-        (await alertRepository.FindBySessionIdAndAgencyIdAsync(sessionId, agencyId, cancellationToken)).Count();
+    public async Task<(int Total, int Active, int Acknowledged)> GetSessionClosureAlertsAsync(int agencyId,
+        int sessionId, CancellationToken cancellationToken = default)
+    {
+        var alerts = (await alertRepository.FindBySessionIdAndAgencyIdAsync(sessionId, agencyId, cancellationToken))
+            .ToArray();
+        return (alerts.Length, alerts.Count(alert => alert.Status == AlertStatus.Active),
+            alerts.Count(alert => alert.Status == AlertStatus.Acknowledged));
+    }
 
     public async Task<bool> EvaluateSyncBatchAsync(int agencyId, int batchId, CancellationToken cancellationToken = default) =>
         (await alertCommandService.Handle(new EvaluateSyncBatchCommand(agencyId, batchId), cancellationToken)).IsSuccess;

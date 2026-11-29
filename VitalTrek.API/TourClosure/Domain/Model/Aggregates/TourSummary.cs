@@ -1,10 +1,11 @@
 using System;
-using VitalTrek.API.TourClosure.Domain.Model.Commands;
+using System.Text.Json;
 
 namespace VitalTrek.API.TourClosure.Domain.Model.Aggregates
 {
     public partial class TourSummary
     {
+        public const int MaximumNotesLength = 1000;
         public int Id { get; private set; }
         public int ExpeditionGroupId { get; private set; }
         public int AgencyId { get; private set; }
@@ -16,6 +17,12 @@ namespace VitalTrek.API.TourClosure.Domain.Model.Aggregates
         public int IncidentsReported { get; private set; }
         public string Notes { get; private set; }
         public string Status { get; private set; } // "Draft" o "Published"
+        public int? ClosedByUserId { get; private set; }
+        public int? TotalRouteCheckpoints { get; private set; }
+        public int PendingLocalRecordCount { get; private set; }
+        public int OpenIncidentsAtClosure { get; private set; }
+        public int AcknowledgedAlertsAtClosure { get; private set; }
+        private string? ConfirmedCheckpointIdsJson { get; set; }
 
         public TourSummary()
         {
@@ -50,6 +57,20 @@ namespace VitalTrek.API.TourClosure.Domain.Model.Aggregates
         {
             Status = "Published";
         }
+
+        public void RecordClosureEvidence(int actorUserId, int routeCheckpointCount, IReadOnlyList<int> checkpointIds,
+            int pendingLocalRecordCount, int openIncidents, int acknowledgedAlerts)
+        {
+            ClosedByUserId = actorUserId;
+            TotalRouteCheckpoints = routeCheckpointCount;
+            ConfirmedCheckpointIdsJson = JsonSerializer.Serialize(checkpointIds);
+            PendingLocalRecordCount = pendingLocalRecordCount;
+            OpenIncidentsAtClosure = openIncidents;
+            AcknowledgedAlertsAtClosure = acknowledgedAlerts;
+        }
+
+        public IReadOnlyList<int> GetConfirmedCheckpointIds() =>
+            ConfirmedCheckpointIdsJson is null ? [] : JsonSerializer.Deserialize<int[]>(ConfirmedCheckpointIdsJson) ?? [];
 
         public void UpdateNotes(string notes)
         {

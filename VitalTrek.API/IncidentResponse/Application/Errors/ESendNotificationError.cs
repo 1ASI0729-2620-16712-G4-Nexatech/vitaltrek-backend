@@ -32,6 +32,9 @@ public enum ESendNotificationError
     /// <summary>Only a pending notification can be retried.</summary>
     NotRetriable,
 
+    /// <summary>The provider can no longer deduplicate an uncertain attempt of this notification.</summary>
+    RetryWindowExpired,
+
     /// <summary>An unexpected persistence or system error occurred.</summary>
     UnexpectedError
 }

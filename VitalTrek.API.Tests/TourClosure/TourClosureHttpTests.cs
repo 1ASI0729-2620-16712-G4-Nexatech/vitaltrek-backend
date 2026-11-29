@@ -123,16 +123,17 @@ public sealed class TourClosureHttpTests : IAsyncLifetime
         Assert.Equal(403, touristPost.Status);
 
         var guideBOnGroup201 = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.GuideB, new { expeditionGroupId = 201, notes = "Close" });
-        Assert.Equal(403, guideBOnGroup201.Status);
+        Assert.Equal(404, guideBOnGroup201.Status);
     }
 
     [Fact]
-    public async Task A02_OpenAlertsIncidentsOrUnreturnedWearablesBlockClosure()
+    public async Task A02_AnActiveAlertMissingConfirmationOrInvalidReturnsPreventClosure()
     {
         _data.HasActiveAlerts = true;
         var alertConflict = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.Admin,
             new { expeditionGroupId = 101, notes = "Blocked by alert" });
         Assert.Equal(409, alertConflict.Status);
+        Assert.Equal("TourClosure.OpenAlerts", alertConflict.Body.GetProperty("code").GetString());
 
         _data.HasActiveAlerts = false;
         _data.HasOpenIncidents = true;
@@ -141,22 +142,33 @@ public sealed class TourClosureHttpTests : IAsyncLifetime
         Assert.Equal(409, incidentConflict.Status);
 
         _data.HasOpenIncidents = false;
-        _data.AllWearablesReturned = false;
+        var pendingConflict = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.Admin,
+            new { expeditionGroupId = 101, pendingLocalRecordCount = 3 });
+        Assert.Equal(409, pendingConflict.Status);
+        Assert.Equal("TourClosure.PendingLocalRecords", pendingConflict.Body.GetProperty("code").GetString());
+
+        _data.RejectReturns = true;
         var wearableConflict = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.Admin,
             new { expeditionGroupId = 101, notes = "Blocked by wearable" });
-        Assert.Equal(409, wearableConflict.Status);
+        Assert.Equal(400, wearableConflict.Status);
         Assert.Equal(0, _data.UnitOfWork.CompleteCallCount);
     }
 
     [Fact]
-    public async Task A03_SuccessfulClosureAggregatesServerMetricsAndPreventsDuplicateClosure()
+    public async Task A03_ClosureStoresWarningsAndReplaysTheSameSummary()
     {
         _data.ParticipantCount = 6;
         _data.AlertsRaisedCount = 3;
         _data.TotalIncidentsCount = 2;
+        _data.HasOpenIncidents = true;
+        _data.AcknowledgedAlertCount = 1;
 
         var created = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.GuideA,
-            new { expeditionGroupId = 101, notes = "Completed safely" });
+            new
+            {
+                expeditionGroupId = 101, notes = "Confirmed at the end of the route",
+                pendingLocalRecordCount = 3, acknowledgeOpenIncidents = true, acknowledgeIncomplete = true
+            });
         Assert.Equal(201, created.Status);
         Assert.Equal(101, created.Body.GetProperty("expeditionGroupId").GetInt32());
         Assert.Equal(1, created.Body.GetProperty("agencyId").GetInt32());
@@ -164,13 +176,40 @@ public sealed class TourClosureHttpTests : IAsyncLifetime
         Assert.Equal(2, created.Body.GetProperty("checkpointsReached").GetInt32());
         Assert.Equal(3, created.Body.GetProperty("alertsRaised").GetInt32());
         Assert.Equal(2, created.Body.GetProperty("incidentsReported").GetInt32());
-        Assert.Equal("Completed safely", created.Body.GetProperty("notes").GetString());
+        Assert.Equal("Confirmed at the end of the route", created.Body.GetProperty("notes").GetString());
+        Assert.Equal(3, created.Body.GetProperty("pendingLocalRecordCount").GetInt32());
+        Assert.Equal(2, created.Body.GetProperty("openIncidentsAtClosure").GetInt32());
+        Assert.Equal(1, created.Body.GetProperty("acknowledgedAlertsAtClosure").GetInt32());
+        Assert.Equal(TourClosureWorkflowData.GuideA, created.Body.GetProperty("closedByUserId").GetInt32());
+        Assert.Equal(new[] { 1, 2 }, created.Body.GetProperty("confirmedCheckpointIds")
+            .EnumerateArray().Select(item => item.GetInt32()));
         Assert.Equal("Draft", created.Body.GetProperty("status").GetString());
         Assert.Equal(1, _data.UnitOfWork.CompleteCallCount);
 
         var duplicate = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.GuideA,
             new { expeditionGroupId = 101, notes = "Duplicate attempt" });
-        Assert.Equal(409, duplicate.Status);
+        Assert.Equal(200, duplicate.Status);
+        Assert.Equal(created.Body.GetProperty("id").GetInt32(), duplicate.Body.GetProperty("id").GetInt32());
+        Assert.Equal(1, _data.UnitOfWork.CompleteCallCount);
+        Assert.Equal(1, _data.ExpeditionClosureStages);
+    }
+
+    [Fact]
+    public async Task A01_TouristsOnlyReadTheSafeSummaryOfTheirOwnGroup()
+    {
+        var created = await Send("POST", "/api/v1/tour-summaries", TourClosureWorkflowData.GuideA,
+            new { expeditionGroupId = 101, notes = "Internal operational note" });
+        Assert.Equal(201, created.Status);
+        var id = created.Body.GetProperty("id").GetInt32();
+
+        var mine = await Send("GET", "/api/v1/tour-summaries/group/101", TourClosureWorkflowData.Tourist);
+        Assert.Equal(200, mine.Status);
+        Assert.Equal(id, mine.Body.GetProperty("id").GetInt32());
+        Assert.False(mine.Body.TryGetProperty("notes", out _));
+        Assert.False(mine.Body.TryGetProperty("closedByUserId", out _));
+        Assert.Equal(404, (await Send("GET", "/api/v1/tour-summaries/group/102", TourClosureWorkflowData.Tourist)).Status);
+        Assert.Equal(404, (await Send("GET", "/api/v1/tour-summaries/group/101", TourClosureWorkflowData.OtherAgencyAdmin)).Status);
+        Assert.Equal(403, (await Send("POST", $"/api/v1/tour-summaries/{id}/publish", TourClosureWorkflowData.Tourist)).Status);
     }
 
         private sealed class NoOpAuthHandler(

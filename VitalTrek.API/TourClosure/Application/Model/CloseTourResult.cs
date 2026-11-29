@@ -5,16 +5,21 @@ namespace VitalTrek.API.TourClosure.Application.Model;
 public enum CloseTourStatus
 {
     Closed,
-    TourAlreadyClosed,
+    AlreadyClosed,
+    Forbidden,
     TrackingSessionNotFound,
+    GroupNotActive,
     OpenAlertsExist,
     OpenIncidentsExist,
-    WearablesNotReturned
+    LocalRecordsPending,
+    ReasonRequired,
+    InvalidReturns,
+    ConcurrentChange
 }
 
 public sealed record CloseTourResult(
     CloseTourStatus Status,
     TourSummary? Summary = null)
 {
-    public bool IsSuccess => Status == CloseTourStatus.Closed && Summary is not null;
+    public bool IsSuccess => (Status is CloseTourStatus.Closed or CloseTourStatus.AlreadyClosed) && Summary is not null;
 }

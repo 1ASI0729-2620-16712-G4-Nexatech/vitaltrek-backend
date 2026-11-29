@@ -1,3 +1,4 @@
+using VitalTrek.API.ExpeditionSetup.Interfaces.ACL.Resources;
 using VitalTrek.API.IAM.Interfaces.ACL.Resources;
 
 namespace VitalTrek.API.TourClosure.Domain.Model.Commands;
@@ -5,7 +6,9 @@ namespace VitalTrek.API.TourClosure.Domain.Model.Commands;
 public record CloseTourCommand(
     AuthenticatedActor Actor,
     int ExpeditionGroupId,
-    int AgencyId,
     string Notes,
-    int? TrackingSessionId = null
-);
+    IReadOnlyList<ExpeditionWearableReturn> Returns,
+    int PendingLocalRecordCount,
+    bool AcknowledgeOpenIncidents,
+    bool AcknowledgeIncomplete,
+    int? TrackingSessionId = null);

@@ -7,7 +7,7 @@ namespace VitalTrek.API.TourClosure.Application.Services
 {
     public interface ITourSummaryCommandService
     {
-        Task<CloseTourResult> CloseAsync(CloseTourCommand command);
+        Task<CloseTourResult> CloseAsync(CloseTourCommand command, CancellationToken cancellationToken = default);
         Task<TourSummary?> Handle(CloseTourCommand command);
         Task<TourSummary?> Handle(PublishTourSummaryCommand command);
     }

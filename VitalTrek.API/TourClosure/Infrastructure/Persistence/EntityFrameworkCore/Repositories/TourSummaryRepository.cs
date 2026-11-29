@@ -15,10 +15,12 @@ namespace VitalTrek.API.TourClosure.Infrastructure.Persistence.EntityFrameworkCo
         {
         }
 
-        public async Task<TourSummary?> FindByExpeditionGroupIdAsync(int expeditionGroupId)
+        public async Task<TourSummary?> FindByExpeditionGroupIdAsync(int agencyId, int expeditionGroupId,
+            CancellationToken cancellationToken = default)
         {
             return await Context.Set<TourSummary>()
-                .FirstOrDefaultAsync(t => t.ExpeditionGroupId == expeditionGroupId);
+                .FirstOrDefaultAsync(t => t.AgencyId == agencyId && t.ExpeditionGroupId == expeditionGroupId,
+                    cancellationToken);
         }
 
         public async Task<IEnumerable<TourSummary>> FindByAgencyIdAsync(int agencyId)

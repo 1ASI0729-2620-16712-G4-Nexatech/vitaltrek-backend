@@ -144,12 +144,54 @@ public class ExpeditionSetupContextFacade(
         CancellationToken cancellationToken = default) =>
         !string.IsNullOrWhiteSpace(identityDocument) &&
         await manifestEntryRepository.ExistsByAgencyIdAndIdentityDocumentAsync(agencyId, identityDocument, cancellationToken);
-    public async Task<bool> AreAllWearablesReturnedForExpeditionGroupAsync(int agencyId, int expeditionGroupId,
+    public async Task<ExpeditionClosureStatus> StageExpeditionClosureAsync(AuthenticatedActor actor,
+        int expeditionGroupId, IReadOnlyList<ExpeditionWearableReturn> returns, DateTimeOffset closedAt,
         CancellationToken cancellationToken = default)
     {
-        if (agencyId <= 0 || expeditionGroupId <= 0) return false;
-        var preparations = await participantPreparationRepository.FindByScopeAsync(
-            new AccessScope(agencyId), expeditionGroupId, cancellationToken);
-        return preparations.All(p => !p.WearableId.HasValue || (!p.Activated && p.ReturnedAt.HasValue));
+        var scope = ToScope(actor);
+        if (scope is null || scope.IdentityDocument is not null) return ExpeditionClosureStatus.Forbidden;
+        var group = await expeditionGroupRepository.FindByIdAndScopeAsync(expeditionGroupId, scope, cancellationToken);
+        if (group is null) return ExpeditionClosureStatus.Forbidden;
+        if (group.Status != ExpeditionGroupStatus.Active) return ExpeditionClosureStatus.GroupNotActive;
+
+        var preparations = await participantPreparationRepository.FindByScopeAsync(scope, expeditionGroupId,
+            cancellationToken);
+        var assigned = preparations.Where(p => p.WearableId.HasValue && p.ReturnedAt is null).ToArray();
+        if (assigned.Length != returns.Count ||
+            assigned.Select(p => p.WearableId).Distinct().Count() != assigned.Length ||
+            returns.Select(item => item.WearableDeviceId).Distinct().Count() != returns.Count)
+            return ExpeditionClosureStatus.InvalidReturns;
+
+        var reported = returns.ToDictionary(item => item.WearableDeviceId);
+        var stagedReturns = new List<(Domain.Model.Aggregates.ParticipantPreparation Preparation,
+            Domain.Model.Aggregates.WearableDevice Device, WearableDeviceStatus Condition)>();
+        foreach (var preparation in assigned)
+        {
+            var deviceId = preparation.WearableId!.Value;
+            if (!reported.TryGetValue(deviceId, out var item)) return ExpeditionClosureStatus.InvalidReturns;
+            var condition = item.Condition switch
+            {
+                "good" => WearableDeviceStatus.Available,
+                "maintenance" => WearableDeviceStatus.Maintenance,
+                "lost" => WearableDeviceStatus.Lost,
+                _ => WearableDeviceStatus.Assigned
+            };
+            if (condition == WearableDeviceStatus.Assigned) return ExpeditionClosureStatus.InvalidReturns;
+
+            var device = await wearableDeviceRepository.FindByIdAndAgencyIdAsync(deviceId, actor.AgencyId,
+                cancellationToken);
+            if (device?.Status != WearableDeviceStatus.Assigned ||
+                await participantPreparationRepository.IsWearableInUseAsync(deviceId, preparation.Id, cancellationToken))
+                return ExpeditionClosureStatus.InvalidReturns;
+            stagedReturns.Add((preparation, device, condition));
+        }
+
+        foreach (var item in stagedReturns)
+        {
+            item.Preparation.RegisterReturn(item.Condition, closedAt);
+            item.Device.Release(item.Condition);
+        }
+        group.Finish(closedAt);
+        return ExpeditionClosureStatus.Staged;
     }
 }

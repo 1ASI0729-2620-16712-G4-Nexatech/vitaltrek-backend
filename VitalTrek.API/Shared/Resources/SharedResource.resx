@@ -996,6 +996,9 @@
     <data name="IncidentNotificationNotRetriable" xml:space="preserve">
         <value>Only a pending notification can be retried.</value>
     </data>
+    <data name="IncidentNotificationRetryWindowExpired" xml:space="preserve">
+        <value>Verify the prior delivery with the provider before sending again.</value>
+    </data>
     <data name="RequiredNotificationRecipientEmail" xml:space="preserve">
         <value>The recipient e-mail address is required.</value>
     </data>

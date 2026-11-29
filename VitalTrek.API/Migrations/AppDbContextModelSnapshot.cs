@@ -553,6 +553,7 @@ namespace VitalTrek.API.Migrations
                         .HasColumnName("return_condition");
 
                     b.Property<DateTimeOffset?>("ReturnedAt")
+                        .IsConcurrencyToken()
                         .HasColumnType("datetime")
                         .HasColumnName("returned_at");
 
@@ -561,6 +562,7 @@ namespace VitalTrek.API.Migrations
                         .HasColumnName("updated_at");
 
                     b.Property<int?>("WearableId")
+                        .IsConcurrencyToken()
                         .HasColumnType("int")
                         .HasColumnName("wearable_id");
 
@@ -1272,6 +1274,10 @@ namespace VitalTrek.API.Migrations
                         .HasColumnType("varchar(60)")
                         .HasColumnName("failure_code");
 
+                    b.Property<DateTimeOffset?>("FirstAttemptStartedAt")
+                        .HasColumnType("datetime")
+                        .HasColumnName("first_attempt_started_at");
+
                     b.Property<int>("IncidentId")
                         .HasColumnType("int")
                         .HasColumnName("incident_id");
@@ -1547,6 +1553,9 @@ namespace VitalTrek.API.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int");
 
+                    b.Property<int>("AcknowledgedAlertsAtClosure")
+                        .HasColumnType("int");
+
                     b.Property<int>("AgencyId")
                         .HasColumnType("int");
 
@@ -1558,6 +1567,12 @@ namespace VitalTrek.API.Migrations
 
                     b.Property<DateTimeOffset?>("ClosedAt")
                         .HasColumnType("datetime");
+
+                    b.Property<int?>("ClosedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConfirmedCheckpointIdsJson")
+                        .HasColumnType("text");
 
                     b.Property<DateTimeOffset?>("CreatedAt")
                         .HasColumnType("datetime");
@@ -1573,6 +1588,12 @@ namespace VitalTrek.API.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("varchar(1000)");
 
+                    b.Property<int>("OpenIncidentsAtClosure")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PendingLocalRecordCount")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("datetime");
 
@@ -1584,10 +1605,17 @@ namespace VitalTrek.API.Migrations
                     b.Property<int>("TotalParticipants")
                         .HasColumnType("int");
 
+                    b.Property<int?>("TotalRouteCheckpoints")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("UpdatedAt")
                         .HasColumnType("datetime");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AgencyId", "ExpeditionGroupId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tour_summaries_agency_group");
 
                     b.ToTable("tour_summaries", (string)null);
                 });

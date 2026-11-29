@@ -120,19 +120,12 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
     {
         if (agencyId <= 0 || expeditionGroupId <= 0) return null;
 
-        Domain.Model.Aggregates.TrackingSession? session;
-        if (sessionId.HasValue)
-        {
-            session = await trackingSessionRepository.FindByIdAndAgencyIdAsync(sessionId.Value, agencyId, cancellationToken);
-            if (session is null || session.ExpeditionGroupId != expeditionGroupId) return null;
-        }
-        else
-        {
-            session = await trackingSessionRepository.FindActiveByGroupIdAsync(expeditionGroupId, cancellationToken);
-            if (session is not null && session.AgencyId != agencyId) session = null;
-            session ??= await trackingSessionRepository.FindLatestByGroupAndAgencyAsync(expeditionGroupId, agencyId, cancellationToken);
-            if (session is null) return null;
-        }
+        var session = await trackingSessionRepository.FindActiveByGroupIdAsync(expeditionGroupId, cancellationToken);
+        if (session is not null && session.AgencyId != agencyId) return null;
+        session ??= await trackingSessionRepository.FindLatestByGroupAndAgencyAsync(expeditionGroupId, agencyId,
+            cancellationToken);
+        if (session is null || (sessionId.HasValue && session.Id != sessionId.Value) ||
+            (!session.IsActive && session.Status != SessionStatus.Completed)) return null;
 
         return new TrackingSessionSnapshot(
             session.Id,

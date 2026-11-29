@@ -86,6 +86,8 @@ public static class ActionResultFromIncidentResponseResultAssembler
                 ("IncidentNotificationAttemptInProgress", "IncidentNotification.AttemptInProgress", 409),
             ESendNotificationError.NotRetriable =>
                 ("IncidentNotificationNotRetriable", "IncidentNotification.NotRetriable", 409),
+            ESendNotificationError.RetryWindowExpired =>
+                ("IncidentNotificationRetryWindowExpired", "IncidentNotification.RetryWindowExpired", 409),
             _ => ("UnexpectedErrorProcessingRequest", "Incident.UnexpectedError", 500)
         };
         return Problem(controller, localizer, key, code, status);
