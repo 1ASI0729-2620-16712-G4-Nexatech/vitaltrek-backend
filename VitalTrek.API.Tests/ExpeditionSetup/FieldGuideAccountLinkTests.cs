@@ -13,6 +13,7 @@ using VitalTrek.API.IAM.Domain.Model.Aggregates;
 using VitalTrek.API.IAM.Domain.Model.Commands;
 using VitalTrek.API.IAM.Domain.Model.ValueObjects;
 using VitalTrek.API.IAM.Domain.Repositories;
+using VitalTrek.API.IAM.Interfaces.ACL;
 using VitalTrek.API.Shared.Application.Patterns;
 using VitalTrek.API.Shared.Domain.Repositories;
 using VitalTrek.API.Tests.Support;
@@ -95,6 +96,49 @@ public sealed class FieldGuideAccountLinkTests
         Assert.Equal(ECreateUserError.LinkedIdentityNotFound,
             Assert.IsType<Result<User, ECreateUserError>.Failure>(result).Error);
         Assert.Empty(_users);
+    }
+
+    [Fact]
+    public async Task AssignmentRequiresALinkedAccountEvenWhenTheScheduleConflictIsConfirmed()
+    {
+        var guide = Created(await GuideService().Handle(new CreateFieldGuideCommand(1, "Ana Quispe"), default));
+        var day = new DateOnly(2026, 12, 9);
+        var group = WithId(new ExpeditionGroup(new CreateExpeditionGroupCommand(1, 2, "Laguna 69", day, 8), day), 6);
+        var groups = InterfaceStub<IExpeditionGroupRepository>.Create((method, _) => method.Name switch
+        {
+            nameof(IExpeditionGroupRepository.FindByIdAndScopeAsync) => Task.FromResult<ExpeditionGroup?>(group),
+            nameof(IExpeditionGroupRepository.Update) => null,
+            _ => throw new InvalidOperationException(method.Name)
+        });
+        var guides = InterfaceStub<IFieldGuideRepository>.Create((method, _) =>
+            method.Name == nameof(IFieldGuideRepository.FindByIdAndAgencyIdAsync)
+                ? Task.FromResult<FieldGuide?>(guide)
+                : throw new InvalidOperationException(method.Name));
+        var iam = InterfaceStub<IIamContextFacade>.Create((method, args) => method.Name switch
+        {
+            nameof(IIamContextFacade.HasFieldGuideAccount) => Task.FromResult(_users.Any(user =>
+                user.AgencyId == (int)args[0]! && user.FieldGuideId == (int)args[1]!)),
+            _ => throw new InvalidOperationException(method.Name)
+        });
+        var commits = 0;
+        var service = new ExpeditionGroupCommandService(groups, InterfaceStub<IRouteRepository>.Create(),
+            guides, iam, UnitOfWork(() => commits++), NullLogger<ExpeditionGroupCommandService>.Instance);
+        var command = new AssignFieldGuideCommand(1, group.Id, guide.Id, true);
+
+        var refused = await service.Handle(command, default);
+
+        Assert.Equal(EAssignFieldGuideError.FieldGuideAccountRequired,
+            Assert.IsType<Result<ExpeditionGroup, EAssignFieldGuideError>.Failure>(refused).Error);
+        Assert.Null(group.FieldGuideId);
+        Assert.Equal(0, commits);
+
+        await UserService().Handle(new CreateUserCommand(1, "Ana Quispe", new Username("ana@vitaltrek.test"),
+            "secret-1", Role.FieldGuide, guide.Id, null), default);
+
+        var assigned = await service.Handle(command, default);
+
+        Assert.Equal(guide.Id, Assert.IsType<Result<ExpeditionGroup, EAssignFieldGuideError>.Success>(assigned).Value.FieldGuideId);
+        Assert.Equal(1, commits);
     }
 
     private static FieldGuide Created(Result<FieldGuide, ECreateFieldGuideError> result) =>

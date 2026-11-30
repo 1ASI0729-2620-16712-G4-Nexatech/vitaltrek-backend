@@ -11,6 +11,9 @@ public enum EAssignFieldGuideError
     /// <summary>The field guide does not exist in the agency.</summary>
     FieldGuideNotFound,
 
+    /// <summary>The field guide profile does not have a linked account in the agency.</summary>
+    FieldGuideAccountRequired,
+
     /// <summary>The group already started or finished.</summary>
     ExpeditionGroupNotScheduled,
 

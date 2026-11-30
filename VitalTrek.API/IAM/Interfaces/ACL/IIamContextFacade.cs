@@ -6,6 +6,9 @@ namespace VitalTrek.API.IAM.Interfaces.ACL;
 /// </summary>
 public interface IIamContextFacade
 {
+    /// <summary>Checks whether a field guide profile has a linked account in its agency.</summary>
+    Task<bool> HasFieldGuideAccount(int agencyId, int fieldGuideId, CancellationToken cancellationToken = default);
+
     /// <summary>
     ///     Gets the agency identifier of a user.
     /// </summary>
