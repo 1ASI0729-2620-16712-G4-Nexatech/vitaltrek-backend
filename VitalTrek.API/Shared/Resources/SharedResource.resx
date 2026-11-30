@@ -477,6 +477,9 @@
     <data name="InvalidFieldGuideRequest" xml:space="preserve">
         <value>The field guide request contains invalid values.</value>
     </data>
+    <data name="FieldGuideAccountRequired" xml:space="preserve">
+        <value>The guide must have a linked account before they can be assigned.</value>
+    </data>
     <data name="FieldGuideNotFound" xml:space="preserve">
         <value>The field guide was not found.</value>
     </data>

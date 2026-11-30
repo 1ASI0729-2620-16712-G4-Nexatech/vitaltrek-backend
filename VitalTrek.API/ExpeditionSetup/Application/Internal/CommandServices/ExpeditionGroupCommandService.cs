@@ -5,6 +5,7 @@ using VitalTrek.API.ExpeditionSetup.Domain.Model.Aggregates;
 using VitalTrek.API.ExpeditionSetup.Domain.Model.Commands;
 using VitalTrek.API.ExpeditionSetup.Domain.Model.ValueObjects;
 using VitalTrek.API.ExpeditionSetup.Domain.Repositories;
+using VitalTrek.API.IAM.Interfaces.ACL;
 using VitalTrek.API.Shared.Application.Patterns;
 using VitalTrek.API.Shared.Domain.Model;
 using VitalTrek.API.Shared.Domain.Repositories;
@@ -16,12 +17,14 @@ namespace VitalTrek.API.ExpeditionSetup.Application.Internal.CommandServices;
 /// <param name="expeditionGroupRepository">The expedition group repository.</param>
 /// <param name="routeRepository">The route repository.</param>
 /// <param name="fieldGuideRepository">The field guide repository.</param>
+/// <param name="iamContextFacade">Access to linked guide accounts.</param>
 /// <param name="unitOfWork">The unit of work used to commit changes.</param>
 /// <param name="logger">Logger for diagnostics.</param>
 public class ExpeditionGroupCommandService(
     IExpeditionGroupRepository expeditionGroupRepository,
     IRouteRepository routeRepository,
     IFieldGuideRepository fieldGuideRepository,
+    IIamContextFacade iamContextFacade,
     IUnitOfWork unitOfWork,
     ILogger<ExpeditionGroupCommandService> logger) : IExpeditionGroupCommandService
 {
@@ -61,6 +64,8 @@ public class ExpeditionGroupCommandService(
             return new Result<ExpeditionGroup, EAssignFieldGuideError>.Failure(EAssignFieldGuideError.ExpeditionGroupNotScheduled);
         if (await fieldGuideRepository.FindByIdAndAgencyIdAsync(command.FieldGuideId, command.AgencyId, cancellationToken) is null)
             return new Result<ExpeditionGroup, EAssignFieldGuideError>.Failure(EAssignFieldGuideError.FieldGuideNotFound);
+        if (!await iamContextFacade.HasFieldGuideAccount(command.AgencyId, command.FieldGuideId, cancellationToken))
+            return new Result<ExpeditionGroup, EAssignFieldGuideError>.Failure(EAssignFieldGuideError.FieldGuideAccountRequired);
         if (!command.ConfirmScheduleConflict && await expeditionGroupRepository.HasFieldGuideScheduleConflictAsync(
                 command.FieldGuideId, expeditionGroup.DepartureDate, expeditionGroup.Id, cancellationToken))
             return new Result<ExpeditionGroup, EAssignFieldGuideError>.Failure(EAssignFieldGuideError.ScheduleConflict);

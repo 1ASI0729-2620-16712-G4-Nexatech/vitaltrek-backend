@@ -75,6 +75,8 @@ public static class ActionResultFromExpeditionSetupResultAssembler
                 controller.BadRequest(localizer["DepartureDateInPast"].Value),
             EAssignFieldGuideError.ExpeditionGroupNotFound => controller.NotFound(localizer["ExpeditionGroupNotFound"].Value),
             EAssignFieldGuideError.FieldGuideNotFound => controller.BadRequest(localizer["FieldGuideNotFound"].Value),
+            EAssignFieldGuideError.FieldGuideAccountRequired =>
+                controller.BadRequest(localizer["FieldGuideAccountRequired"].Value),
             EAssignFieldGuideError.ExpeditionGroupNotScheduled =>
                 controller.Conflict(localizer["ExpeditionGroupNotScheduled"].Value),
             EAssignFieldGuideError.ScheduleConflict => controller.Conflict(localizer["FieldGuideScheduleConflict"].Value),

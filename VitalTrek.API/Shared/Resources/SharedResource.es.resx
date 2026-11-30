@@ -477,6 +477,9 @@
     <data name="InvalidFieldGuideRequest" xml:space="preserve">
         <value>La solicitud de guía contiene valores inválidos.</value>
     </data>
+    <data name="FieldGuideAccountRequired" xml:space="preserve">
+        <value>El guía debe tener una cuenta vinculada antes de que puedas asignarlo.</value>
+    </data>
     <data name="FieldGuideNotFound" xml:space="preserve">
         <value>No se encontró el guía.</value>
     </data>
