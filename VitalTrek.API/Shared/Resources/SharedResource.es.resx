@@ -996,6 +996,9 @@
     <data name="IncidentNotificationNotRetriable" xml:space="preserve">
         <value>Solo se puede reintentar una notificacion pendiente.</value>
     </data>
+    <data name="IncidentNotificationRetryWindowExpired" xml:space="preserve">
+        <value>Verifica la entrega anterior con el proveedor antes de reenviar.</value>
+    </data>
     <data name="RequiredNotificationRecipientEmail" xml:space="preserve">
         <value>Se requiere la direccion de correo del destinatario.</value>
     </data>

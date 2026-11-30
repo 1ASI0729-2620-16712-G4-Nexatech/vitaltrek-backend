@@ -1,16 +1,14 @@
-using System;
+using VitalTrek.API.ExpeditionSetup.Interfaces.ACL.Resources;
+using VitalTrek.API.IAM.Interfaces.ACL.Resources;
 
-namespace VitalTrek.API.TourClosure.Domain.Model.Commands
-{
-    public record CloseTourCommand(
-        int ExpeditionGroupId,
-        int AgencyId,
-        DateTimeOffset StartedAt,
-        DateTimeOffset ClosedAt,
-        int TotalParticipants,
-        int CheckpointsReached,
-        int AlertsRaised,
-        int IncidentsReported,
-        string Notes
-    );
-}
+namespace VitalTrek.API.TourClosure.Domain.Model.Commands;
+
+public record CloseTourCommand(
+    AuthenticatedActor Actor,
+    int ExpeditionGroupId,
+    string Notes,
+    IReadOnlyList<ExpeditionWearableReturn> Returns,
+    int PendingLocalRecordCount,
+    bool AcknowledgeOpenIncidents,
+    bool AcknowledgeIncomplete,
+    int? TrackingSessionId = null);

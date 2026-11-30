@@ -152,6 +152,8 @@ public static class ModelBuilderExtensions
             .HasForeignKey(preparation => preparation.MemberId).IsRequired().OnDelete(DeleteBehavior.Restrict);
         builder.Entity<ParticipantPreparation>().HasOne<WearableDevice>().WithMany()
             .HasForeignKey(preparation => preparation.WearableId).IsRequired(false).OnDelete(DeleteBehavior.Restrict);
+        builder.Entity<ParticipantPreparation>().Property(preparation => preparation.WearableId).IsConcurrencyToken();
+        builder.Entity<ParticipantPreparation>().Property(preparation => preparation.ReturnedAt).IsConcurrencyToken();
         builder.Entity<ParticipantPreparation>().HasIndex(preparation => preparation.MemberId).IsUnique();
     }
 }

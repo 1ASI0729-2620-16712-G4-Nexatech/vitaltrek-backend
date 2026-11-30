@@ -23,7 +23,7 @@ namespace VitalTrek.API.TourClosure.Application.Internal.QueryServices
 
         public async Task<TourSummary?> Handle(GetTourSummaryByGroupIdQuery query)
         {
-            return await _tourSummaryRepository.FindByExpeditionGroupIdAsync(query.ExpeditionGroupId);
+            return await _tourSummaryRepository.FindByExpeditionGroupIdAsync(query.AgencyId, query.ExpeditionGroupId);
         }
 
         public async Task<IEnumerable<TourSummary>> Handle(GetAllTourSummariesByAgencyIdQuery query)

@@ -117,7 +117,9 @@ public class IncidentNotificationCommandService(
                 actor, cancellationToken);
             if (error is not null) return FailSingle(error.Value);
             if (notification!.Status != NotificationStatus.Pending) return FailSingle(ESendNotificationError.NotRetriable);
-            if (notification.HasAttemptInProgress(timeProvider.GetUtcNow(), Policy.AttemptLease))
+            var now = timeProvider.GetUtcNow();
+            if (notification.IsRetryWindowExpired(now)) return FailSingle(ESendNotificationError.RetryWindowExpired);
+            if (notification.HasAttemptInProgress(now, Policy.AttemptLease))
                 return FailSingle(ESendNotificationError.AttemptInProgress);
             return await AttemptAsync(notification, cancellationToken)
                 ? new Result<IncidentNotification, ESendNotificationError>.Success(notification)
@@ -220,6 +222,7 @@ public class IncidentNotificationCommandService(
     {
         var startedAt = timeProvider.GetUtcNow();
         if (!notification.CanStartAttempt(startedAt, Policy.AttemptLease)) return false;
+        var startedRetryWindow = notification.FirstAttemptStartedAt is null;
         notification.StartAttempt(startedAt, Policy.AttemptLease);
         notificationRepository.Update(notification);
         try
@@ -270,7 +273,7 @@ public class IncidentNotificationCommandService(
                 notification.MarkFailed(result.Code ?? "provider_rejected", finishedAt);
                 break;
             case IncidentNotificationSendOutcome.NotConfigured:
-                notification.MarkAttemptUncertain(result.Code ?? "provider_not_configured", finishedAt);
+                notification.MarkAttemptNotSent(result.Code ?? "provider_not_configured", finishedAt, startedRetryWindow);
                 break;
             case IncidentNotificationSendOutcome.Accepted:
                 notification.MarkAttemptUncertain("provider_missing_message_id", finishedAt);

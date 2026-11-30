@@ -10,20 +10,17 @@ using VitalTrek.API.FieldTracking.Application.Errors;
 using VitalTrek.API.FieldTracking.Domain.Model.Commands;
 using VitalTrek.API.FieldTracking.Interfaces.ACL.Resources;
 using VitalTrek.API.Shared.Application.Patterns;
+using VitalTrek.API.Shared.Domain.Repositories;
 
 namespace VitalTrek.API.FieldTracking.Application.ACL;
 
-/// <summary>
-///     Implementation of <see cref="IFieldTrackingContextFacade"/> backed by the Field Tracking repositories.
-///     The telemetry repository is optional so existing constructions keep compiling; DI always provides it.
-/// </summary>
 public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessionRepository,
     IExpeditionSetupContextFacade expeditionSetupContextFacade,
     ITelemetryRecordCommandService telemetryRecordCommandService,
-    ITelemetryRecordRepository? telemetryRecordRepository = null)
+    ITelemetryRecordRepository? telemetryRecordRepository = null,
+    IUnitOfWork? unitOfWork = null)
     : IFieldTrackingContextFacade
 {
-    /// <inheritdoc />
     public async Task<bool> CanReadSessionProgressAsync(AuthenticatedActor actor, int sessionId,
         CancellationToken cancellationToken = default)
     {
@@ -33,14 +30,13 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
             session.ExpeditionGroupId, cancellationToken);
     }
 
-    /// <inheritdoc />
     public async Task<TelemetryReadingStageResult> StageTelemetryReadingAsync(AuthenticatedActor actor, int sessionId,
         TelemetryReadingInput reading, CancellationToken cancellationToken = default)
     {
         var entry = new TelemetryRecordEntry(reading.Latitude, reading.Longitude, reading.Altitude, reading.RecordedAt,
             reading.ClientRecordId, reading.HeartRate, reading.Battery, reading.DeviationMeters);
         var result = await telemetryRecordCommandService.StageReading(new StageTelemetryReadingCommand(actor.AgencyId,
-            sessionId, reading.WearableDeviceId, entry), actor, cancellationToken);
+                sessionId, reading.WearableDeviceId, entry), actor, cancellationToken);
         return result switch
         {
             Result<StagedTelemetryReading, ESubmitTelemetryBatchError>.Success success => new(reading.ClientRecordId,
@@ -62,7 +58,6 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
         };
     }
 
-    /// <inheritdoc />
     public async Task<bool> StageSessionEndAsync(AuthenticatedActor actor, int sessionId, DateTimeOffset endedAt,
         CancellationToken cancellationToken = default)
     {
@@ -76,38 +71,25 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
         return true;
     }
 
-    /// <inheritdoc />
-    public async Task<int?> FindActiveSessionIdByGroupIdAsync(int expeditionGroupId, CancellationToken cancellationToken = default)
-    {
-        var session = await trackingSessionRepository.FindActiveByGroupIdAsync(expeditionGroupId, cancellationToken);
-        return session?.Id;
-    }
+    public async Task<int?> FindActiveSessionIdByGroupIdAsync(int expeditionGroupId, CancellationToken cancellationToken = default) =>
+        (await trackingSessionRepository.FindActiveByGroupIdAsync(expeditionGroupId, cancellationToken))?.Id;
 
-    /// <inheritdoc />
-    public async Task<bool> SessionExistsAsync(int sessionId, CancellationToken cancellationToken = default)
-    {
-        var session = await trackingSessionRepository.FindByIdAsync(sessionId, cancellationToken);
-        return session is not null;
-    }
+    public async Task<bool> SessionExistsAsync(int sessionId, CancellationToken cancellationToken = default) =>
+        await trackingSessionRepository.FindByIdAsync(sessionId, cancellationToken) is not null;
 
-    /// <inheritdoc />
     public async Task<bool> SessionExistsInAgencyAsync(int agencyId, int sessionId, CancellationToken cancellationToken = default) =>
         await trackingSessionRepository.FindByIdAndAgencyIdAsync(sessionId, agencyId, cancellationToken) is not null;
 
-    /// <inheritdoc />
     public async Task<bool> IsSessionActiveAsync(int sessionId, CancellationToken cancellationToken = default) =>
         (await trackingSessionRepository.FindByIdAsync(sessionId, cancellationToken))?.IsActive ?? false;
 
-    /// <inheritdoc />
     public async Task<int?> FindExpeditionGroupIdBySessionIdAsync(int sessionId, CancellationToken cancellationToken = default) =>
         (await trackingSessionRepository.FindByIdAsync(sessionId, cancellationToken))?.ExpeditionGroupId;
 
-    /// <inheritdoc />
     public async Task<DateTimeOffset?> FindSessionStartedAtAsync(int agencyId, int sessionId,
         CancellationToken cancellationToken = default) =>
         (await trackingSessionRepository.FindByIdAndAgencyIdAsync(sessionId, agencyId, cancellationToken))?.StartedAt;
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<TelemetryReadingSnapshot>> FindReadingsAsync(int agencyId, int sessionId,
         IReadOnlyCollection<Guid> clientRecordIds, CancellationToken cancellationToken = default)
     {
@@ -119,11 +101,10 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
         var records = await telemetryRecordRepository.FindByClientRecordIdsAsync(sessionId, clientRecordIds,
             cancellationToken);
         return records.Select(record => new TelemetryReadingSnapshot(record.ClientRecordId, record.MemberId,
-            record.WearableDeviceId, record.RecordedAt, record.SynchronizedAt, record.Latitude, record.Longitude,
-            record.Altitude, record.HeartRate, record.Battery, record.DeviationMeters)).ToArray();
+                record.WearableDeviceId, record.RecordedAt, record.SynchronizedAt, record.Latitude, record.Longitude,
+                record.Altitude, record.HeartRate, record.Battery, record.DeviationMeters)).ToArray();
     }
 
-    /// <inheritdoc />
     public async Task<IReadOnlyList<ActiveTrackingSession>> FindActiveSessionsAsync(int maxCount,
         CancellationToken cancellationToken = default)
     {
@@ -132,5 +113,44 @@ public class FieldTrackingContextFacade(ITrackingSessionRepository trackingSessi
         return sessions
             .Select(session => new ActiveTrackingSession(session.Id, session.AgencyId, session.ExpeditionGroupId))
             .ToArray();
+    }
+
+    public async Task<TrackingSessionSnapshot?> FindSessionForGroupAsync(int agencyId, int expeditionGroupId,
+        int? sessionId = null, CancellationToken cancellationToken = default)
+    {
+        if (agencyId <= 0 || expeditionGroupId <= 0) return null;
+
+        var session = await trackingSessionRepository.FindActiveByGroupIdAsync(expeditionGroupId, cancellationToken);
+        if (session is not null && session.AgencyId != agencyId) return null;
+        session ??= await trackingSessionRepository.FindLatestByGroupAndAgencyAsync(expeditionGroupId, agencyId,
+            cancellationToken);
+        if (session is null || (sessionId.HasValue && session.Id != sessionId.Value) ||
+            (!session.IsActive && session.Status != SessionStatus.Completed)) return null;
+
+        return new TrackingSessionSnapshot(
+            session.Id,
+            session.AgencyId,
+            session.ExpeditionGroupId,
+            session.StartedAt,
+            session.EndedAt,
+            session.IsActive);
+    }
+
+    public async Task<DateTimeOffset?> CloseSessionAsync(int agencyId, int sessionId, DateTimeOffset? closedAt = null,
+        CancellationToken cancellationToken = default)
+    {
+        var session = await trackingSessionRepository.FindByIdAndAgencyIdAsync(sessionId, agencyId, cancellationToken);
+        if (session is null) return null;
+        if (!session.IsActive) return session.EndedAt;
+
+        var effectiveClosedAt = closedAt ?? DateTimeOffset.UtcNow;
+        if (effectiveClosedAt < session.StartedAt)
+            effectiveClosedAt = session.StartedAt;
+
+        session.End(effectiveClosedAt);
+        if (unitOfWork is not null)
+            await unitOfWork.CompleteAsync();
+
+        return session.EndedAt;
     }
 }
