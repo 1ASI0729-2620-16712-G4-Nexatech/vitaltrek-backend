@@ -1,7 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Infrastructure;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Localization;
 using Scalar.AspNetCore;
 using VitalTrek.API.CheckpointSync.Application.ACL;
 using VitalTrek.API.CheckpointSync.Application.Internal.CommandServices;
@@ -48,12 +45,14 @@ using VitalTrek.API.IAM.Interfaces.Rest.Transform;
 using VitalTrek.API.IncidentResponse.Application.ACL;
 using VitalTrek.API.IncidentResponse.Interfaces.ACL;
 using VitalTrek.API.IncidentResponse.Application.Internal.CommandServices;
+using VitalTrek.API.IncidentResponse.Application.Internal.OutboundServices.Notifications;
 using VitalTrek.API.IncidentResponse.Application.Internal.QueryServices;
 using VitalTrek.API.IncidentResponse.Application.Services;
 using VitalTrek.API.IncidentResponse.Domain.Repositories;
+using VitalTrek.API.IncidentResponse.Infrastructure.Notifications;
 using VitalTrek.API.IncidentResponse.Infrastructure.Persistence.EntityFrameworkCore.Repositories;
 using VitalTrek.API.IncidentResponse.Interfaces.Rest.Transform;
-using VitalTrek.API.Resources;
+using VitalTrek.API.Shared.Resources;
 using VitalTrek.API.SafetyMonitoring.Application.ACL;
 using VitalTrek.API.SafetyMonitoring.Application.Internal.CommandServices;
 using VitalTrek.API.SafetyMonitoring.Application.Internal.OutboundServices.ACL;
@@ -61,17 +60,21 @@ using VitalTrek.API.SafetyMonitoring.Application.Internal.QueryServices;
 using VitalTrek.API.SafetyMonitoring.Application.Services;
 using VitalTrek.API.SafetyMonitoring.Domain.Repositories;
 using VitalTrek.API.SafetyMonitoring.Infrastructure.Persistence.EntityFrameworkCore.Repositories;
+using VitalTrek.API.SafetyMonitoring.Infrastructure.Scheduling.Configuration;
+using VitalTrek.API.SafetyMonitoring.Infrastructure.Scheduling.Services;
 using VitalTrek.API.SafetyMonitoring.Interfaces.ACL;
 using VitalTrek.API.SafetyMonitoring.Interfaces.Rest.Transform;
 using VitalTrek.API.Shared.Domain.Repositories;
 using VitalTrek.API.Shared.Infrastructure.Interfaces.Asp.Configuration;
 using VitalTrek.API.Shared.Infrastructure.Persistence.EntityFrameworkCore.Configuration;
 using VitalTrek.API.Shared.Infrastructure.Persistence.EntityFrameworkCore.Repositories;
+using VitalTrek.API.Shared.Infrastructure.Pipeline.Middleware.Components;
 using VitalTrek.API.TourClosure.Application.Internal.CommandServices;
 using VitalTrek.API.TourClosure.Application.Internal.QueryServices;
 using VitalTrek.API.TourClosure.Application.Services;
 using VitalTrek.API.TourClosure.Domain.Repositories;
 using VitalTrek.API.TourClosure.Infrastructure.Persistence.EntityFrameworkCore.Repositories;
+using SharedProblemDetailsFactory = VitalTrek.API.Shared.Interfaces.Rest.ProblemDetails.ProblemDetailsFactory;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -87,39 +90,13 @@ builder.Services.AddRouting(options => options.LowercaseUrls = false);
 builder.Services.AddControllers(options => options.Conventions.Add(new KebabCaseRouteNamingConvention()))
     .AddDataAnnotationsLocalization(options =>
         options.DataAnnotationLocalizerProvider = (_, factory) => factory.Create(typeof(SharedResource)))
-    .ConfigureApiBehaviorOptions(options =>
-    {
-        options.InvalidModelStateResponseFactory = context =>
-        {
-            var localizer = context.HttpContext.RequestServices
-                .GetRequiredService<IStringLocalizer<SharedResource>>();
-            var problemDetailsFactory = context.HttpContext.RequestServices
-                .GetRequiredService<ProblemDetailsFactory>();
-            var problemDetails = problemDetailsFactory.CreateValidationProblemDetails(
-                context.HttpContext,
-                context.ModelState,
-                statusCode: StatusCodes.Status400BadRequest,
-                title: localizer["InvalidModelStateTitle"].Value);
+    .ConfigureApiBehaviorOptions(options => options.InvalidModelStateResponseFactory = context =>
+        context.HttpContext.RequestServices.GetRequiredService<SharedProblemDetailsFactory>()
+            .CreateValidationProblemDetails(context));
 
-            var result = new BadRequestObjectResult(problemDetails);
-            result.ContentTypes.Add("application/problem+json");
-            return result;
-        };
-    });
-
-// Register RFC 7807 ProblemDetails payloads for centralized exception handling.
-builder.Services.AddProblemDetails(options =>
-{
-    options.CustomizeProblemDetails = context =>
-    {
-        if (context.ProblemDetails.Status is null or >= 500)
-        {
-            var localizer = context.HttpContext.RequestServices.GetRequiredService<IStringLocalizer<SharedResource>>();
-            context.ProblemDetails.Title ??= localizer["UnexpectedServerError"].Value;
-            context.ProblemDetails.Detail ??= localizer["UnexpectedErrorProcessingRequest"].Value;
-        }
-    };
-});
+// Shared HTTP error handling.
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 // Generate the OpenAPI document with ASP.NET Core's built-in support.
 builder.Services.AddOpenApi(options =>
@@ -187,6 +164,8 @@ builder.Services.AddDbContext<AppDbContext>((serviceProvider, options) =>
 
 // Shared Bounded Context Injection Configuration
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<SharedProblemDetailsFactory>();
 
 // IAM Bounded Context Injection Configuration
 builder.Services.Configure<TokenSettings>(builder.Configuration.GetSection("TokenSettings"));
@@ -232,6 +211,7 @@ builder.Services.AddScoped<IWearableDeviceQueryService, WearableDeviceQueryServi
 builder.Services.AddScoped<IParticipantPreparationCommandService, ParticipantPreparationCommandService>();
 builder.Services.AddScoped<IParticipantPreparationQueryService, ParticipantPreparationQueryService>();
 builder.Services.AddScoped<IExpeditionSetupContextFacade, ExpeditionSetupContextFacade>();
+builder.Services.AddScoped<IExpeditionStartService, ExpeditionStartService>();
 
 // Field Tracking Bounded Context Injection Configuration
 builder.Services.AddScoped<ITrackingSessionRepository, TrackingSessionRepository>();
@@ -240,14 +220,19 @@ builder.Services.AddScoped<ITrackingSessionCommandService, TrackingSessionComman
 builder.Services.AddScoped<ITrackingSessionQueryService, TrackingSessionQueryService>();
 builder.Services.AddScoped<ITelemetryRecordCommandService, TelemetryRecordCommandService>();
 builder.Services.AddScoped<ITelemetryRecordQueryService, TelemetryRecordQueryService>();
+builder.Services.AddScoped<ITrackingProgressQueryService, TrackingProgressQueryService>();
 builder.Services.AddScoped<IFieldTrackingContextFacade, FieldTrackingContextFacade>();
 
 // Checkpoint Sync Bounded Context Injection Configuration
 builder.Services.AddScoped<ICheckpointPassageRepository, CheckpointPassageRepository>();
 builder.Services.AddScoped<ICheckpointPassageCommandService, CheckpointPassageCommandService>();
 builder.Services.AddScoped<ICheckpointPassageQueryService, CheckpointPassageQueryService>();
+builder.Services.AddScoped<ISyncBatchRepository, SyncBatchRepository>();
+builder.Services.AddScoped<ISyncBatchCommandService, SyncBatchCommandService>();
+builder.Services.AddScoped<ISyncBatchQueryService, SyncBatchQueryService>();
 builder.Services.AddScoped<ExternalFieldTrackingService>();
 builder.Services.AddScoped<ICheckpointSyncContextFacade, CheckpointSyncContextFacade>();
+builder.Services.AddScoped<ISyncBatchContextFacade, SyncBatchContextFacade>();
 
 // Safety Monitoring Bounded Context Injection Configuration
 builder.Services.AddScoped<IEarlyWarningAlertRepository, EarlyWarningAlertRepository>();
@@ -256,7 +241,12 @@ builder.Services.AddScoped<IEarlyWarningAlertQueryService, EarlyWarningAlertQuer
 builder.Services.AddScoped<ExternalTrackingSessionService>();
 builder.Services.AddScoped<ExternalRouteSetupService>();
 builder.Services.AddScoped<ExternalCheckpointPassageService>();
+builder.Services.AddScoped<ExternalSyncBatchService>();
 builder.Services.AddScoped<ISafetyMonitoringContextFacade, SafetyMonitoringContextFacade>();
+builder.Services.AddScoped<ISafetyEvaluationWorkQueryService, SafetyEvaluationWorkQueryService>();
+builder.Services.Configure<SafetyEvaluationSettings>(
+    builder.Configuration.GetSection(SafetyEvaluationSettings.SectionName));
+builder.Services.AddHostedService<SafetyEvaluationWorker>();
 
 // Incident Response Bounded Context Injection Configuration
 builder.Services.AddScoped<IIncidentRepository, IncidentRepository>();
@@ -265,8 +255,26 @@ builder.Services.AddScoped<IIncidentCommandService, IncidentCommandService>();
 builder.Services.AddScoped<IIncidentQueryService, IncidentQueryService>();
 builder.Services.AddScoped<IIncidentNotificationCommandService, IncidentNotificationCommandService>();
 builder.Services.AddScoped<IIncidentNotificationQueryService, IncidentNotificationQueryService>();
+builder.Services.AddScoped<IEvacuationActionRepository, EvacuationActionRepository>();
+builder.Services.AddScoped<IEvacuationActionCommandService, EvacuationActionCommandService>();
+builder.Services.AddScoped<IEvacuationActionQueryService, EvacuationActionQueryService>();
 builder.Services.AddScoped<VitalTrek.API.IncidentResponse.Application.Internal.OutboundServices.ACL.ExternalTrackingSessionService>();
+builder.Services.AddScoped<VitalTrek.API.IncidentResponse.Application.Internal.OutboundServices.ACL.ExternalExpeditionSetupService>();
+builder.Services.AddScoped<VitalTrek.API.IncidentResponse.Application.Internal.OutboundServices.ACL.ExternalSafetyMonitoringService>();
+builder.Services.AddScoped<VitalTrek.API.IncidentResponse.Application.Internal.OutboundServices.ACL.ExternalIamService>();
 builder.Services.AddScoped<IIncidentResponseContextFacade, IncidentResponseContextFacade>();
+builder.Services.Configure<IncidentNotificationSettings>(
+    builder.Configuration.GetSection(IncidentNotificationSettings.SectionName));
+builder.Services.PostConfigure<IncidentNotificationSettings>(settings =>
+{
+    var allowed = Environment.GetEnvironmentVariable(IncidentNotificationSettings.AllowedRecipientsEnvironmentVariable);
+    if (string.IsNullOrWhiteSpace(allowed)) return;
+    settings.AllowedRecipients = allowed.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .ToList();
+});
+// No external e-mail provider is registered yet: every notification stays pending with provider_not_configured.
+// The Resend adapter (task A04) replaces this registration with its typed HTTP client.
+builder.Services.AddResendIncidentNotifications(builder.Configuration);
 
 var app = builder.Build();
 
@@ -287,10 +295,7 @@ using (var scope = app.Services.CreateScope())
     ExpeditionSetupDemoDataSeeder.SeedExpeditionGroups(context, demoAgencyId);
 }
 
-// Configure the HTTP request pipeline.
-app.UseExceptionHandler();
-
-// Localization must run before OpenAPI so generated documentation follows the request culture.
+// Localization wraps error handling so error responses use the requested culture too.
 string[] supportedCultures = ["en-US", "en", "es-419", "es"];
 var localizationOptions = new RequestLocalizationOptions()
     .SetDefaultCulture(supportedCultures[0])
@@ -298,6 +303,7 @@ var localizationOptions = new RequestLocalizationOptions()
     .AddSupportedUICultures(supportedCultures);
 localizationOptions.ApplyCurrentCultureToResponseHeaders = true;
 app.UseRequestLocalization(localizationOptions);
+app.UseExceptionHandler();
 
 app.UseHttpsRedirection();
 

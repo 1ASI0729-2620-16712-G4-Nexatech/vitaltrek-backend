@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Localization;
 using VitalTrek.API.ExpeditionSetup.Application.Errors;
-using VitalTrek.API.Resources;
+using VitalTrek.API.Shared.Resources;
 using VitalTrek.API.Shared.Application.Patterns;
 
 namespace VitalTrek.API.ExpeditionSetup.Interfaces.Rest.Transform;
@@ -67,6 +67,7 @@ public static class ActionResultFromExpeditionSetupResultAssembler
             ESafetyProtocolError.SafetyProtocolNotFound => controller.NotFound(localizer["SafetyProtocolNotFound"].Value),
             ESafetyProtocolError.DuplicateProtocol => controller.Conflict(localizer["SafetyProtocolDuplicated"].Value),
             ECreateFieldGuideError.InvalidData => controller.BadRequest(localizer["InvalidFieldGuideRequest"].Value),
+            ECreateFieldGuideError.DuplicateCode => controller.Conflict(localizer["FieldGuideCodeAlreadyExists"].Value),
             ECreateExpeditionGroupError.InvalidData => controller.BadRequest(localizer["InvalidExpeditionGroupRequest"].Value),
             ECreateExpeditionGroupError.RouteNotFound => controller.BadRequest(localizer["RouteNotFound"].Value),
             ECreateExpeditionGroupError.RouteNotEnabled => controller.Conflict(localizer["RouteNotEnabledForGroups"].Value),
@@ -74,6 +75,8 @@ public static class ActionResultFromExpeditionSetupResultAssembler
                 controller.BadRequest(localizer["DepartureDateInPast"].Value),
             EAssignFieldGuideError.ExpeditionGroupNotFound => controller.NotFound(localizer["ExpeditionGroupNotFound"].Value),
             EAssignFieldGuideError.FieldGuideNotFound => controller.BadRequest(localizer["FieldGuideNotFound"].Value),
+            EAssignFieldGuideError.FieldGuideAccountRequired =>
+                controller.BadRequest(localizer["FieldGuideAccountRequired"].Value),
             EAssignFieldGuideError.ExpeditionGroupNotScheduled =>
                 controller.Conflict(localizer["ExpeditionGroupNotScheduled"].Value),
             EAssignFieldGuideError.ScheduleConflict => controller.Conflict(localizer["FieldGuideScheduleConflict"].Value),

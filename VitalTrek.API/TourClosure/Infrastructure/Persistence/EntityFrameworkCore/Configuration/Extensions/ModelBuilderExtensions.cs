@@ -20,8 +20,11 @@ namespace VitalTrek.API.TourClosure.Infrastructure.Persistence.EntityFrameworkCo
                 entity.Property(e => e.CheckpointsReached).IsRequired();
                 entity.Property(e => e.AlertsRaised).IsRequired();
                 entity.Property(e => e.IncidentsReported).IsRequired();
-                entity.Property(e => e.Notes).HasMaxLength(1000);
+                entity.Property(e => e.Notes).HasMaxLength(TourSummary.MaximumNotesLength);
                 entity.Property(e => e.Status).IsRequired().HasMaxLength(50);
+                entity.Property<string>("ConfirmedCheckpointIdsJson").HasColumnType("text");
+                entity.HasIndex(e => new { e.AgencyId, e.ExpeditionGroupId }).IsUnique()
+                    .HasDatabaseName("ux_tour_summaries_agency_group");
             });
         }
     }

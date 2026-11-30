@@ -18,8 +18,20 @@ namespace VitalTrek.API.TourClosure.Interfaces.Rest.Transform
                 entity.AlertsRaised,
                 entity.IncidentsReported,
                 entity.Notes,
-                entity.Status
+                entity.Status,
+                entity.ClosedByUserId,
+                entity.TotalRouteCheckpoints,
+                entity.GetConfirmedCheckpointIds(),
+                entity.PendingLocalRecordCount,
+                entity.OpenIncidentsAtClosure,
+                entity.AcknowledgedAlertsAtClosure
             );
         }
+
+        public static TouristTourSummaryResource ToTouristResource(TourSummary entity) => new(
+            entity.Id, entity.ExpeditionGroupId, entity.StartedAt, entity.ClosedAt, entity.TotalParticipants,
+            entity.CheckpointsReached, entity.AlertsRaised, entity.IncidentsReported, entity.TotalRouteCheckpoints,
+            entity.GetConfirmedCheckpointIds(), entity.PendingLocalRecordCount, entity.OpenIncidentsAtClosure,
+            entity.AcknowledgedAlertsAtClosure);
     }
 }

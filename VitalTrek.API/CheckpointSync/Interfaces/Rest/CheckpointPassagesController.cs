@@ -8,7 +8,7 @@ using VitalTrek.API.CheckpointSync.Interfaces.Rest.Transform;
 using VitalTrek.API.IAM.Domain.Model.ValueObjects;
 using VitalTrek.API.IAM.Infrastructure.Pipeline.Middleware.Attributes;
 using VitalTrek.API.IAM.Infrastructure.Pipeline.Middleware.Extensions;
-using VitalTrek.API.Resources;
+using VitalTrek.API.Shared.Resources;
 
 namespace VitalTrek.API.CheckpointSync.Interfaces.Rest;
 
@@ -61,7 +61,7 @@ public class CheckpointPassagesController(
         {
             var command = CheckpointSyncCommandFromResourceAssembler.ToCommandFromResource(resource, user.AgencyId,
                 user.FieldGuideId.Value);
-            var result = await commandService.Handle(command, cancellationToken);
+            var result = await commandService.Handle(command, HttpContext.GetAuthenticatedActor()!, cancellationToken);
             return ActionResultFromCheckpointSyncResultAssembler.ToActionResult(result, this, localizer,
                 CheckpointSyncResourceAssembler.ToResourceFromEntity, item => item.Id, nameof(GetPassageById));
         }

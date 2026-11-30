@@ -1,33 +1,42 @@
+using VitalTrek.API.FieldTracking.Interfaces.ACL.Resources;
+using VitalTrek.API.IAM.Interfaces.ACL.Resources;
+
 namespace VitalTrek.API.FieldTracking.Interfaces.ACL;
 
-/// <summary>
-///     Anti-corruption layer facade that exposes Field Tracking information to other bounded contexts
-///     without sharing the Field Tracking domain model.
-/// </summary>
 public interface IFieldTrackingContextFacade
 {
-    /// <summary>
-    ///     Returns the identifier of the active tracking session for an expedition group, or null if none exists.
-    /// </summary>
+    Task<bool> CanReadSessionProgressAsync(AuthenticatedActor actor, int sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task<TelemetryReadingStageResult> StageTelemetryReadingAsync(AuthenticatedActor actor, int sessionId,
+        TelemetryReadingInput reading, CancellationToken cancellationToken = default);
+
+    Task<bool> StageSessionEndAsync(AuthenticatedActor actor, int sessionId, DateTimeOffset endedAt,
+        CancellationToken cancellationToken = default);
+
     Task<int?> FindActiveSessionIdByGroupIdAsync(int expeditionGroupId, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    ///     Returns true when a tracking session with the given identifier exists.
-    /// </summary>
     Task<bool> SessionExistsAsync(int sessionId, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    ///     Returns true when a tracking session with the given identifier exists in the agency.
-    /// </summary>
-    Task<bool> SessionExistsInAgencyAsync(int agencyId, int sessionId, CancellationToken cancellationToken = default);
+    Task<bool> SessionExistsInAgencyAsync(int agencyId, int sessionId,
+        CancellationToken cancellationToken = default);
 
-    /// <summary>
-    ///     Returns true when the tracking session exists and is currently active.
-    /// </summary>
     Task<bool> IsSessionActiveAsync(int sessionId, CancellationToken cancellationToken = default);
 
-    /// <summary>
-    ///     Returns the identifier of the expedition group tracked by a session, or null if the session does not exist.
-    /// </summary>
     Task<int?> FindExpeditionGroupIdBySessionIdAsync(int sessionId, CancellationToken cancellationToken = default);
+
+    Task<DateTimeOffset?> FindSessionStartedAtAsync(int agencyId, int sessionId,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<TelemetryReadingSnapshot>> FindReadingsAsync(int agencyId, int sessionId,
+        IReadOnlyCollection<Guid> clientRecordIds, CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ActiveTrackingSession>> FindActiveSessionsAsync(int maxCount,
+        CancellationToken cancellationToken = default);
+
+    Task<TrackingSessionSnapshot?> FindSessionForGroupAsync(int agencyId, int expeditionGroupId,
+        int? sessionId = null, CancellationToken cancellationToken = default);
+
+    Task<DateTimeOffset?> CloseSessionAsync(int agencyId, int sessionId, DateTimeOffset? closedAt = null,
+        CancellationToken cancellationToken = default);
 }
